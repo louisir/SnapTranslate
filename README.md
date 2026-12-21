@@ -1,148 +1,71 @@
-# SnapTranslate（拾译）
+# 拾译 · SnapTranslate
 
-SnapTranslate（拾译）是一个 Windows 屏幕取词与翻译工具 demo。`csharp` 分支验证基于截图 ROI、OCR 和翻译引擎的新实现。
+拾译是常驻 Windows 系统托盘的屏幕翻译工具。看英文界面时，把鼠标停在单词上即可取词。阅读文档可以直接划选一段文字，遇到复制不了的图片或扫描件，可以按 `Ctrl+Alt+S` 框选识别。
 
-## 当前状态
+## 第一次使用
 
-- C# / .NET 10 WPF 系统托盘应用，启动后常驻托盘。
-- 鼠标悬停后截取鼠标附近 ROI。
-- 如果检测到刚发生过鼠标拖拽选择或双击选词，会直接读取选中文本，不再局限于鼠标附近 ROI。
-- 可选 Chrome / Edge 浏览器扩展会直接读取网页 DOM 选中文本，网页划词不再依赖剪贴板或 OCR。
-- 悬停 OCR 取词可配置为需要按住 Ctrl、Alt 或 Shift 才触发。
-- 悬停取词使用多通道管线：优先通过 Windows UI Automation 按鼠标坐标读取控件/网页文本，失败后再截图 OCR。
-- 优先通过 PaddleOCR runner 识别中英混排屏幕文字。
-- 默认通过 NuGet Tesseract native wrapper 做 OCR，VS 调试无需单独安装 Tesseract。
-- 可选回退到外部或随发布包携带的 `tesseract.exe`。
-- 从 UIA 或 OCR 结果中选择离鼠标最近的词，减少周边 UI 噪音。
-- 翻译前会清理 OCR/选中文本中的多余空白、控制字符和常见断行噪声。
-- 优先支持微软 Azure AI Translator，保留 LibreTranslate 兼容接口作为备用。
-- 未配置翻译引擎时，会显示 OCR 原文和配置提示。
-- 托盘菜单提供“设置”窗口，配置会保存到当前用户目录。
+1. 在 **Windows 10 / 11 x64** 上，将 `SnapTranslate-…-win-x64.zip` 完整解压到固定目录。保留 EXE 旁的 DLL、`x64` 和 `tessdata` 文件夹。自包含包已带 .NET 桌面运行时和中英文 OCR 模型，默认无需安装 Python。
+2. 双击 `SnapTranslate.exe`。软件常驻任务栏右下角，找到橙色 **文 A** 图标。看不到时，先展开隐藏的托盘图标。双击图标打开设置，右键可以切换模式、截图、手动翻译剪贴板或退出。
+3. 在 **设置 → 翻译** 中，将源语言设为“自动检测”，选择目标语言，例如“中文（简体）”。按下表配置自己使用的服务。
+4. 点击 **测试翻译**。这会向当前服务发送固定示例 `Hello`，不会取屏幕上的文字，也不会保存设置。确认连接成功后点击 **保存**，修改立即生效。
+5. 在英文文档中把鼠标停在一个单词上，再拖选一个句子。若只想按需翻译，可在 **设置 → 屏幕翻译** 关闭悬停，划词改为“点击图标”或“双击 Ctrl”。
 
-## 授权
+**发布包不附带任何人的 API Key。** 未配置翻译服务时，仍可在本地识别、查看和复制原文。要得到译文，需要配置下列服务之一。
 
-SnapTranslate 是免费闭源软件，不是开源软件。
+| 服务 | 怎么填 |
+| --- | --- |
+| [微软 Azure AI Translator](https://learn.microsoft.com/zh-cn/azure/ai-services/translator/text-translation/reference/authentication) | 把自己资源的 Key 填入“Azure AI Translator Key”。区域资源或多服务资源还需填写该资源实际所在区域，例如 `eastasia`。通常保留默认 Endpoint `https://api.cognitive.microsofttranslator.com`，使用专用地址时按资源说明填写。 |
+| [LibreTranslate](https://docs.libretranslate.com/api/operations/translate/) | 清空微软 Key，填入可用服务地址。若本机已运行对应服务，可填 `http://127.0.0.1:5000`。按服务端要求决定是否填写 API Key。远程地址建议使用 HTTPS。拾译不包含 LibreTranslate 服务端。 |
 
-官方发布的二进制版本允许个人、团队或组织内部免费自用。源码、品牌、图标和项目资源保留全部权利，未经作者书面许可，不得复制、修改、分发、二次打包、出售、逆向工程、嵌入其他产品或用于衍生项目。
+两者都配置时优先使用微软。微软请求失败时会保留原文并显示错误，不会把同一份文字转发给第二个服务。翻译费用和额度由你使用的服务决定。
 
-完整条款见 [LICENSE.md](LICENSE.md)。
+## 四种屏幕翻译方式
 
-## 打赏
+| 我想做什么 | 操作 | 可以调整的地方 |
+| --- | --- | --- |
+| 看一个单词 | 把鼠标停在词上。优先直接读取控件文字，必要时本地 OCR 识别鼠标附近的小块区域。 | 默认开启。新配置停留 250 毫秒，升级保留原值。可设置按住 Ctrl、Alt 或 Shift 才触发。 |
+| 翻译选中的句子 | 鼠标拖选一段文字，或双击选中一个词。 | 默认自动显示。可改为选中后点击橙色“文 A”图标、双击 Ctrl，或关闭。两种确认操作均需在选中后 8 秒内完成。 |
+| 翻译图片、扫描件或无法选择的文字 | 按 `Ctrl+Alt+S`，也可从托盘选择“截图翻译”。拖出矩形，松开后识别多行文字。按 Esc 或右键取消。 | 快捷键支持 Ctrl+Alt 或 Ctrl+Shift 加一个英文字母，留空时只保留托盘入口。多栏 PDF 建议逐栏框选。 |
+| 翻译复制的内容 | 复制文字，右键托盘选择“翻译剪贴板文字”。也可以开启“复制后自动翻译”。 | 自动复制翻译默认关闭。开启后其他程序新复制的文字也可能发送到翻译服务，处理密码或敏感文档时请关闭。 |
 
-SnapTranslate 可以免费使用。打赏是自愿支持，不构成购买授权、售后合同、功能承诺或优先服务。说明见 [DONATE.md](DONATE.md)。
+**结果卡片**可以分别复制原文和译文。长文本可以滚动。点击“固定”或拖动标题可保留结果并暂停自动取词，取消固定或关闭后恢复。点击普通卡片外部可以关闭结果或取消当前请求。
 
-## 隐私
+**准确取词的小技巧**
 
-SnapTranslate 会截取鼠标附近的小块屏幕区域并在本地 OCR。配置在线翻译引擎后，识别出的文字会发送给对应翻译服务。详情见 [PRIVACY.md](PRIVACY.md)。
+- 悬停容易误触时，延长停留时间或要求按住修饰键。要精确翻译一个词组，直接选中整个词组。
+- 中文与英文混排、极小字号或模糊图片识别不准时，先放大页面，再框选。截图宽度与高度设置只影响悬停 OCR。
+- 划选文字会尽量保留段落、全角标点和内部空格。超过 12000 个 UTF-16 代码单元会提示分段。自动剪贴板翻译会跳过超过 4000 个代码单元的内容。
 
-## 开发构建
+## 浏览器划词增强（可选）
 
-以下说明仅供作者和获授权开发者使用，不构成源码授权。
+普通网页中，如果原生划词取不到、取不全或需要键盘选择，安装[配套扩展](browser-extension/README.md)可以直接读取网页选区。
 
-环境要求：
+1. 在 Chrome 或 Edge 中打开扩展管理页，开启“开发者模式”。
+2. 选择“加载已解压的扩展”，指定解压目录里的 `browser-extension` 文件夹。
+3. 启动拾译，刷新已经打开的网页，再划选文字。升级后请重新加载扩展并刷新网页。如果更换了解压目录，重新选择新的扩展目录。
 
-- Windows
-- .NET SDK 10
-- PaddleOCR Python runner，可选但推荐用于中英混排
-- OCR：英文模型通过 NuGet 包随构建输出；中文模型可放入输出目录 `tessdata`
-- 可选 portable Tesseract CLI：发布包可内置，开发环境也可通过 PATH 或环境变量指定
-- Azure AI Translator 或 LibreTranslate 兼容翻译服务，可选
+扩展把选中文字、位置和事件时间发送到本机 `127.0.0.1:49387`。桌面端控制是否翻译。要停止扩展读取网页选区，请同时停用扩展。浏览器内置页面、扩展商店及部分 PDF 查看器无法使用扩展时，可改用截图翻译。
 
-构建：
+## 常见问题
 
-```powershell
-dotnet build SnapTranslate.slnx
-```
+| 现象 | 排查方法 |
+| --- | --- |
+| 双击 EXE 后没看到主窗口 | 查找右下角托盘里的“文 A”。同一 Windows 会话只运行一个实例。请从完整解压的文件夹启动。 |
+| 只显示原文，或提示 401 / 403 | 点击“测试翻译”，核对密钥、区域、服务地址和权限。使用 LibreTranslate 时确认微软 Key 已清空。 |
+| 提示 429 或请求超时 | 检查服务额度、网络和地址。可改为点击图标才翻译，减少请求。 |
+| 鼠标停住或划选后没反应 | 检查托盘中的模式、是否要求按住修饰键、是否固定了上一张卡片。部分应用不公开选区，密码控件和无法确认安全性的控件会跳过自动提取。 |
+| 截图热键不可用 | 从托盘启动截图翻译，或在“屏幕翻译”中改用其他组合，例如 `Ctrl+Shift+T`。 |
+| 能识别英文，中文效果差 | 确认 `tessdata` 里有 `chi_sim.traineddata` 和 `eng.traineddata`，OCR 语言填 `eng+chi_sim`。检查自定义模型目录是否覆盖了随包目录。 |
 
-运行：
+## 配置、隐私和升级
 
-```powershell
-dotnet run --project src/SnapTranslate/SnapTranslate.csproj
-```
+- 设置保存在当前 Windows 用户的 `%APPDATA%\SnapTranslate\settings.json`。从设置页可打开配置目录。保存设置时，两种翻译密钥都使用 [Windows 当前用户数据保护](https://learn.microsoft.com/zh-cn/dotnet/api/system.security.cryptography.dataprotectionscope)保存。旧配置可能仍有明文密钥，升级后打开设置并保存一次即可转换。不要分享配置文件、历史备份或含有密钥的日志。
+- OCR 在本地运行。配置翻译服务后，触发翻译的文字会发给该服务。使用敏感应用时，建议关闭自动悬停、自动划词及复制后自动翻译。详见[隐私说明](PRIVACY.md)。
+- 升级时从托盘退出旧版，将新版完整解压到新目录后启动。同一 Windows 用户会继续使用原有设置。将程序目录复制到另一台电脑时，需要在新电脑上配置自己的服务。
+- 可选的 PaddleOCR 需自行准备运行环境。在“设置 → OCR”指定 runner 的完整路径或自定义 Python 解释器。默认使用内置 Tesseract。
 
-常规配置：
+## 项目说明
 
-1. 启动应用。
-2. 右键托盘图标。
-3. 打开“设置”。
-4. 在“翻译”页选择或输入源语言、目标语言，填写微软翻译 Key、Region。
-5. 在“OCR”页配置 PaddleOCR Python 或 runner。
-6. 保存后立即生效。
+拾译是免费闭源软件。官方二进制版本允许个人、团队或组织内部免费自用。源码、图标及其他资源保留全部权利，完整条款见[许可](LICENSE.md)和[第三方组件说明](THIRD-PARTY-NOTICES.md)。[自愿打赏](DONATE.md)不影响使用。
 
-浏览器划词增强：
-
-1. 启动 SnapTranslate。
-2. 打开 Chrome / Edge 扩展管理页。
-3. 开启“开发者模式”。
-4. 选择“加载已解压的扩展”。
-5. 选择 [browser-extension](browser-extension) 目录。
-
-扩展会把网页选中文本发送到本机 `http://127.0.0.1:49387/selection`，由 SnapTranslate 桌面端翻译并弹窗。
-
-配置文件位置：
-
-```text
-%APPDATA%\SnapTranslate\settings.json
-```
-
-环境变量仍可用于开发调试，并会覆盖配置文件：
-
-```powershell
-$env:SNAPTRANSLATE_TESSERACT_PATH = "C:\Program Files\Tesseract-OCR\tesseract.exe"
-$env:SNAPTRANSLATE_TESSDATA_DIR = "C:\Program Files\Tesseract-OCR\tessdata"
-$env:SNAPTRANSLATE_OCR_LANG = "eng+chi_sim"
-$env:SNAPTRANSLATE_PYTHON = "D:\path\to\.venv-paddle\Scripts\python.exe"
-$env:SNAPTRANSLATE_PADDLEOCR_LANG = "ch"
-$env:SNAPTRANSLATE_MICROSOFT_TRANSLATOR_KEY = "<your-azure-translator-key>"
-$env:SNAPTRANSLATE_MICROSOFT_TRANSLATOR_REGION = "<your-resource-region>"
-$env:SNAPTRANSLATE_MICROSOFT_TRANSLATOR_TO = "zh-Hans"
-$env:SNAPTRANSLATE_LIBRETRANSLATE_URL = "http://localhost:5000"
-$env:SNAPTRANSLATE_SOURCE_LANG = "auto"
-$env:SNAPTRANSLATE_TARGET_LANG = "zh"
-$env:SNAPTRANSLATE_HOVER_MODIFIER_KEY = "Ctrl"
-```
-
-微软翻译配置说明：
-
-- `SNAPTRANSLATE_MICROSOFT_TRANSLATOR_KEY`：Azure AI Translator key，配置后优先使用微软翻译。
-- `SNAPTRANSLATE_MICROSOFT_TRANSLATOR_REGION`：资源区域。区域资源或多服务资源通常需要填写。
-- `SNAPTRANSLATE_MICROSOFT_TRANSLATOR_ENDPOINT`：可选，默认 `https://api.cognitive.microsofttranslator.com`。Azure 中国云可改成对应 endpoint。
-- `SNAPTRANSLATE_MICROSOFT_TRANSLATOR_TO`：微软目标语言代码，简体中文建议 `zh-Hans`。
-- `SNAPTRANSLATE_HOVER_MODIFIER_KEY`：悬停 OCR 取词快捷键，可选 `None`、`Ctrl`、`Alt`、`Shift`。
-
-不要把 key 写进代码或提交到仓库。
-
-配置 PaddleOCR 开发 runner：
-
-```powershell
-python -m venv .venv-paddle
-.\.venv-paddle\Scripts\python -m pip install --upgrade pip
-.\.venv-paddle\Scripts\python -m pip install -r src\SnapTranslate\ocr\paddle\requirements.txt
-$env:SNAPTRANSLATE_PYTHON = "$PWD\.venv-paddle\Scripts\python.exe"
-```
-
-如果需要中文 OCR，把 `chi_sim.traineddata` 放到调试输出目录：
-
-```text
-src/SnapTranslate/bin/Debug/net10.0-windows/tessdata/chi_sim.traineddata
-```
-
-发布包中的 Tesseract CLI 回退运行时可放在应用目录下：
-
-```text
-ocr/
-  tesseract/
-    tesseract.exe
-    tessdata/
-      eng.traineddata
-      chi_sim.traineddata
-```
-
-程序会按以下顺序查找 OCR：
-
-1. 应用目录 `ocr/tesseract/tesseract.exe`
-2. 应用目录 `tesseract/tesseract.exe`
-3. `SNAPTRANSLATE_TESSERACT_PATH`
-4. 系统 PATH 中的 `tesseract.exe`
-
-Qt/C++ 原型仍保留在 [swc](swc) 目录，后续以 C# 实现为主线。
+获授权开发者可查阅[构建、配置变量与测试](docs/开发与验证.md)和[取词与划词复核](docs/取词与划词复核.md)。

@@ -1,9 +1,9 @@
 <Window x:Class="SnapTranslate.UI.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SnapTranslate 设置"
+        Title="拾译 · SnapTranslate 设置"
         Width="560"
-        Height="640"
+        Height="680"
         MinWidth="520"
         MinHeight="560"
         WindowStartupLocation="CenterScreen">
@@ -35,6 +35,8 @@
     </Window.Resources>
 
     <DockPanel Margin="16">
+        <TextBlock x:Name="ProfileWarning" DockPanel.Dock="Top" Foreground="#923805"
+                   Margin="0,0,0,10" TextWrapping="Wrap" Visibility="Collapsed"/>
         <StackPanel DockPanel.Dock="Bottom"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right"
@@ -53,6 +55,20 @@
             <TabItem Header="翻译">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14">
+                        <Border Background="#FFF3E8" Padding="12,10" CornerRadius="7" Margin="0,0,0,14">
+                            <StackPanel>
+                                <TextBlock TextWrapping="Wrap" Foreground="#843805"
+                                           Text="填写自己的微软 Key 或 LibreTranslate 地址。两者都填时优先使用微软。留空可只取原文。"/>
+                                <TextBlock TextWrapping="Wrap" Margin="0,5,0,8" Foreground="#584B45"
+                                           Text="密钥由当前 Windows 账户保护。取词和划词会把原文发给所选服务，自动方式可在“屏幕翻译”中关闭。"/>
+                                <DockPanel>
+                                    <Button x:Name="TestButton" Content="测试翻译" Click="TestTranslation_Click"
+                                            ToolTip="将示例文字 Hello 发给当前配置的服务，不保存设置" Margin="0,0,12,0"/>
+                                    <TextBlock x:Name="TestResult" Text="仅发送示例文字 Hello，不保存设置。" VerticalAlignment="Center"
+                                               Foreground="#584B45" TextWrapping="Wrap"/>
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
                         <TextBlock Text="语言"
                                    FontWeight="SemiBold"
                                    Margin="0,0,0,10"/>
@@ -87,11 +103,11 @@
 
                         <Separator Margin="0,10,0,14"/>
 
-                        <TextBlock Text="备用 LibreTranslate"
+                        <TextBlock Text="LibreTranslate（留空微软 Key 时使用）"
                                    FontWeight="SemiBold"
                                    Margin="0,0,0,10"/>
 
-                        <Label Content="LibreTranslate URL"/>
+                        <Label Content="LibreTranslate 地址（远程服务建议使用 HTTPS）"/>
                         <TextBox x:Name="LibreUrlBox"/>
 
                         <Label Content="LibreTranslate API Key"/>
@@ -103,7 +119,7 @@
             <TabItem Header="OCR">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14">
-                        <TextBlock Text="PaddleOCR"
+                        <TextBlock Text="PaddleOCR（可选）"
                                    FontWeight="SemiBold"
                                    Margin="0,0,0,10"/>
 
@@ -112,14 +128,14 @@
 
                         <Label Content="PaddleOCR Runner 路径"/>
                         <TextBox x:Name="PaddleRunnerBox"
-                                 ToolTip="可留空，默认使用应用目录 ocr/paddle/runner.py。"/>
+                                 ToolTip="使用外部程序时填写完整路径。只使用内置 OCR 可以留空。"/>
 
                         <Label Content="PaddleOCR 语言"/>
                         <TextBox x:Name="PaddleLanguageBox"/>
 
                         <Separator Margin="0,10,0,14"/>
 
-                        <TextBlock Text="Tesseract 兜底"
+                        <TextBlock Text="内置 Tesseract 和外部识别程序"
                                    FontWeight="SemiBold"
                                    Margin="0,0,0,10"/>
 
@@ -135,36 +151,66 @@
                 </ScrollViewer>
             </TabItem>
 
-            <TabItem Header="取词">
+            <TabItem Header="屏幕翻译">
                 <ScrollViewer VerticalScrollBarVisibility="Auto">
                     <StackPanel Margin="14">
-                        <Label Content="悬停延迟，毫秒"/>
-                        <TextBox x:Name="HoverDelayBox"/>
-
-                        <Label Content="悬停取词快捷键"/>
-                        <ComboBox x:Name="HoverModifierBox"
-                                  IsEditable="False"
-                                  SelectedValuePath="Tag">
-                            <ComboBoxItem Content="无"
-                                          Tag="None"/>
-                            <ComboBoxItem Content="Ctrl"
-                                          Tag="Ctrl"/>
-                            <ComboBoxItem Content="Alt"
-                                          Tag="Alt"/>
-                            <ComboBoxItem Content="Shift"
-                                          Tag="Shift"/>
+                        <TextBlock Text="划词翻译" FontWeight="SemiBold"/>
+                        <ComboBox x:Name="SelectionModeBox" SelectedValuePath="Tag">
+                            <ComboBoxItem Content="选中后自动显示译文" Tag="Automatic"/>
+                            <ComboBoxItem Content="选中后显示“文 A”图标，点击再翻译" Tag="Icon"/>
+                            <ComboBoxItem Content="选中后双击 Ctrl 翻译" Tag="DoubleCtrl"/>
+                            <ComboBoxItem Content="关闭划词翻译" Tag="Disabled"/>
                         </ComboBox>
+                        <TextBlock Text="支持拖选、双击选词和浏览器扩展选区。图标和双击 Ctrl 在选中后 8 秒内有效。"
+                                   Foreground="#516278" TextWrapping="Wrap"/>
+                        <Separator Margin="0,12"/>
 
-                        <Label Content="截图宽度"/>
-                        <TextBox x:Name="CaptureWidthBox"/>
+                        <TextBlock Text="截图翻译" FontWeight="SemiBold"/>
+                        <TextBox x:Name="RegionHotkeyBox"/>
+                        <TextBlock Text="全局快捷键支持 Ctrl+Alt 或 Ctrl+Shift 加一个英文字母。留空时仅从托盘启动。拖动框选多行文字，按 Esc 取消。"
+                                   Foreground="#516278" TextWrapping="Wrap"/>
+                        <Separator Margin="0,12"/>
 
-                        <Label Content="截图高度"/>
-                        <TextBox x:Name="CaptureHeightBox"/>
+                        <CheckBox x:Name="TranslateOnCopyBox" Content="复制文字后自动翻译" FontWeight="SemiBold"/>
+                        <TextBlock Text="开启后，其他应用新复制的文字也可能发给已配置的翻译服务，包括敏感内容。关闭后仍可在托盘手动翻译剪贴板。"
+                                   Foreground="#835213" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                        <Separator Margin="0,12"/>
+
+                        <CheckBox x:Name="HoverEnabledBox" Content="悬停取词" FontWeight="SemiBold" Margin="0,0,0,8"/>
+                        <StackPanel IsEnabled="{Binding IsChecked, ElementName=HoverEnabledBox}">
+                            <Label Content="悬停延迟，毫秒"/>
+                            <TextBox x:Name="HoverDelayBox"/>
+
+                            <Label Content="悬停时需按住"/>
+                            <ComboBox x:Name="HoverModifierBox"
+                                      IsEditable="False"
+                                      SelectedValuePath="Tag">
+                                <ComboBoxItem Content="无"
+                                              Tag="None"/>
+                                <ComboBoxItem Content="Ctrl"
+                                              Tag="Ctrl"/>
+                                <ComboBoxItem Content="Alt"
+                                              Tag="Alt"/>
+                                <ComboBoxItem Content="Shift"
+                                              Tag="Shift"/>
+                            </ComboBox>
+
+                            <UniformGrid Columns="2">
+                                <StackPanel Margin="0,0,6,0">
+                                    <Label Content="悬停 OCR 宽度（像素）"/>
+                                    <TextBox x:Name="CaptureWidthBox"/>
+                                </StackPanel>
+                                <StackPanel Margin="6,0,0,0">
+                                    <Label Content="悬停 OCR 高度（像素）"/>
+                                    <TextBox x:Name="CaptureHeightBox"/>
+                                </StackPanel>
+                            </UniformGrid>
+                        </StackPanel>
 
                         <StackPanel Orientation="Horizontal"
                                     HorizontalAlignment="Right"
                                     Margin="0,4,0,0">
-                            <Button Content="恢复默认取词设置"
+                            <Button Content="恢复屏幕翻译默认设置"
                                     Click="ResetCaptureSettings_Click"/>
                         </StackPanel>
                     </StackPanel>

@@ -12,11 +12,16 @@ namespace SnapTranslate.Services;
 public sealed class MicrosoftTranslatorService : ITranslationService
 {
     private readonly AppOptions _options;
-    private readonly HttpClient _httpClient = new();
+    private readonly HttpClient _client;
 
-    public MicrosoftTranslatorService(AppOptions options)
+    public MicrosoftTranslatorService(AppOptions options) : this(options, TranslationTransport.Client)
+    {
+    }
+
+    internal MicrosoftTranslatorService(AppOptions options, HttpClient client)
     {
         _options = options;
+        _client = client;
     }
 
     public async Task<TranslationResult> TranslateAsync(string text, CancellationToken cancellationToken)
@@ -26,7 +31,14 @@ public sealed class MicrosoftTranslatorService : ITranslationService
             return new TranslationResult(text, "未配置微软翻译。设置 SNAPTRANSLATE_MICROSOFT_TRANSLATOR_KEY 后可调用 Azure AI Translator。");
         }
 
-        Uri requestUri = BuildRequestUri();
+        if (_options.MicrosoftTranslatorEndpoint is null ||
+            _options.MicrosoftTranslatorKey.Any(char.IsControl) ||
+            _options.MicrosoftTranslatorRegion?.Any(char.IsControl) == true)
+        {
+            if (_options.InvalidServicePair) return new TranslationResult(text, AppOptions.PairError);
+            return new TranslationResult(text, "微软翻译配置无效，请检查 HTTPS 地址、密钥和区域。");
+        }
+        Uri requestUri = BuildRequestUri(_options.MicrosoftTranslatorEndpoint);
         using HttpRequestMessage request = new(HttpMethod.Post, requestUri);
         request.Headers.Add("Ocp-Apim-Subscription-Key", _options.MicrosoftTranslatorKey);
         request.Headers.Add("X-ClientTraceId", Guid.NewGuid().ToString());
@@ -38,31 +50,23 @@ public sealed class MicrosoftTranslatorService : ITranslationService
 
         request.Content = JsonContent.Create(new[] { new MicrosoftTranslatorRequest(text) });
 
-        using HttpResponseMessage response = await _httpClient.SendAsync(request, cancellationToken);
-        string responseText = await response.Content.ReadAsStringAsync(cancellationToken);
+        using HttpResponseMessage response = await _client.SendAsync(request, cancellationToken);
         if (!response.IsSuccessStatusCode)
         {
-            return new TranslationResult(
-                text,
-                $"微软翻译失败 HTTP {(int)response.StatusCode}: {TrimForStatus(responseText)}");
+            return TranslationTransport.Failure(text, response.StatusCode);
         }
 
+        string responseText = await response.Content.ReadAsStringAsync(cancellationToken);
         MicrosoftTranslatorResponse[]? result =
             System.Text.Json.JsonSerializer.Deserialize<MicrosoftTranslatorResponse[]>(responseText);
-        string? translatedText = result?[0].Translations?[0].Text;
+        string? translatedText = result?.FirstOrDefault()?.Translations?.FirstOrDefault()?.Text;
 
-        return new TranslationResult(
-            string.IsNullOrWhiteSpace(translatedText) ? text : translatedText,
-            null);
+        return string.IsNullOrWhiteSpace(translatedText)
+            ? new TranslationResult(text, "微软翻译未返回译文。")
+            : new TranslationResult(translatedText);
     }
 
-    private static string TrimForStatus(string value)
-    {
-        string trimmed = value.Trim();
-        return trimmed.Length <= 300 ? trimmed : trimmed[..300];
-    }
-
-    private Uri BuildRequestUri()
+    private Uri BuildRequestUri(Uri endpoint)
     {
         List<string> queryParts = new()
         {
@@ -75,24 +79,10 @@ public sealed class MicrosoftTranslatorService : ITranslationService
             queryParts.Add($"from={Uri.EscapeDataString(_options.SourceLanguage)}");
         }
 
-        UriBuilder builder = new(_options.MicrosoftTranslatorEndpoint)
-        {
-            Path = CombinePath(_options.MicrosoftTranslatorEndpoint.AbsolutePath, "translate"),
-            Query = string.Join('&', queryParts)
-        };
+        UriBuilder builder = TranslationTransport.Endpoint(endpoint);
+        builder.Query = string.Join('&', queryParts);
 
         return builder.Uri;
-    }
-
-    private static string CombinePath(string basePath, string relativePath)
-    {
-        string trimmedBase = basePath.TrimEnd('/');
-        if (string.IsNullOrWhiteSpace(trimmedBase) || trimmedBase == "/")
-        {
-            return relativePath;
-        }
-
-        return $"{trimmedBase}/{relativePath}";
     }
 
     private sealed record MicrosoftTranslatorRequest(

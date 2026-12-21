@@ -1,69 +1,148 @@
-using System;
-using System.Collections.Generic;
 using System.Drawing;
-using System.Linq;
 using System.Text.RegularExpressions;
 
 namespace SnapTranslate.Services;
 
-public static class TextTokenSelector
+public static partial class TextTokenSelector
 {
-    private static readonly Regex TokenRegex = new(
-        @"[\p{L}\p{N}][\p{L}\p{N}_+#@.'’-]*",
-        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    // Keep CJK runs separate from touching Latin text and version numbers. Only
+    // internal punctuation belongs to a word, except for .NET-style names and C++/C#.
+    private const string Cjk = @"\u2E80-\u2FDF\u3040-\u30FF\u3400-\u4DBF\u4E00-\u9FFF\uAC00-\uD7AF\uF900-\uFAFF";
+    private const string Letter = @"[\p{L}\p{N}\p{M}_-[" + Cjk + "]]";
+    [GeneratedRegex("[" + Cjk + @"]+|(?:\.(?=\p{Lu}))?" + Letter + @"+(?:[.@'’+-]" + Letter + @"+)*(?:\+\+?|#)?",
+        RegexOptions.CultureInvariant)]
+    private static partial Regex TokenRegex();
 
     public static OcrTextLine? SelectNearestToken(OcrTextLine line, Point screenPoint, int maxDistance)
     {
-        return EstimateTokens(line.Text, line.ScreenBounds, line.Confidence)
-            .Where(token => TextSanitizer.IsUsefulForTranslation(token.Text))
-            .Where(token => DistanceToRectangle(screenPoint, token.ScreenBounds) <= maxDistance)
-            .OrderBy(token => DistanceToRectangle(screenPoint, token.ScreenBounds))
-            .ThenByDescending(token => token.ScreenBounds.Contains(screenPoint))
-            .ThenByDescending(token => token.Confidence)
-            .FirstOrDefault();
+        Rectangle bounds = line.ScreenBounds;
+        if (HitDistanceSquared(screenPoint, bounds, maxDistance) == int.MaxValue)
+        {
+            return null;
+        }
+
+        ReadOnlySpan<char> text = line.Text;
+        if (text.ContainsAny('\r', '\n'))
+        {
+            // A single rectangle cannot locate a token across multiple rows.
+            return null;
+        }
+        int totalWidth = 0;
+        int consumed = 0;
+        int offset = 0;
+        int nearest = int.MaxValue;
+        OcrTextLine? best = null;
+        foreach (ValueMatch match in TokenRegex().EnumerateMatches(text))
+        {
+            if (match.Length == text.Length)
+            {
+                return RefineWord(line, screenPoint);
+            }
+
+            if (totalWidth == 0)
+            {
+                totalWidth = Width(text);
+            }
+            consumed += Width(text[offset..match.Index]);
+            int left = bounds.Left + (int)Math.Round(bounds.Width * (consumed / (double)totalWidth));
+            consumed += Width(text.Slice(match.Index, match.Length));
+            int right = bounds.Left + (int)Math.Round(bounds.Width * (consumed / (double)totalWidth));
+            offset = match.Index + match.Length;
+            Rectangle tokenBounds = Rectangle.FromLTRB(left, bounds.Top, right, bounds.Bottom);
+            int distance = HitDistanceSquared(screenPoint, tokenBounds, maxDistance);
+            if (distance < nearest)
+            {
+                string token = line.Text.Substring(match.Index, match.Length);
+                if (!TextSanitizer.IsUsefulForTranslation(token))
+                {
+                    continue;
+                }
+
+                best = new OcrTextLine(token, tokenBounds, line.Confidence);
+                nearest = distance;
+            }
+        }
+
+        return best is null ? null : RefineWord(best, screenPoint);
     }
 
     public static string SelectNearestTokenText(string text, Rectangle bounds, Point screenPoint, int maxDistance)
-    {
-        OcrTextLine line = new(text, bounds, 100);
-        return SelectNearestToken(line, screenPoint, maxDistance)?.Text ?? text;
-    }
+        => SelectNearestToken(new OcrTextLine(text, bounds, 100), screenPoint, maxDistance)?.Text ?? string.Empty;
 
-    private static IEnumerable<OcrTextLine> EstimateTokens(string text, Rectangle bounds, double confidence)
+    public static bool HasMultipleTokens(string text) => TokenRegex().Count(text) > 1;
+
+    // Never bridge a large inter-column or inter-line gap. A small tolerance
+    // proportional to the glyph height accounts for whitespace around the ink.
+    internal static int HitDistanceSquared(Point point, Rectangle bounds, int maxDistance = 8)
     {
-        MatchCollection matches = TokenRegex.Matches(text);
-        if (matches.Count <= 1)
+        if (bounds.Width <= 0 || bounds.Height <= 0)
         {
-            yield break;
+            return int.MaxValue;
+        }
+        int dx = Math.Max(0, Math.Max(bounds.Left - point.X, point.X - bounds.Right + 1));
+        int dy = Math.Max(0, Math.Max(bounds.Top - point.Y, point.Y - bounds.Bottom + 1));
+        if (dx > Math.Min(maxDistance, Math.Clamp(bounds.Height / 3, 2, 8)) ||
+            dy > Math.Min(maxDistance, Math.Clamp(bounds.Height / 6, 2, 6)))
+        {
+            return int.MaxValue;
         }
 
-        int textLength = text.Length;
-        foreach (Match match in matches.Cast<Match>())
-        {
-            Rectangle tokenBounds = EstimateTokenBounds(bounds, match.Index, match.Length, textLength);
-            yield return new OcrTextLine(match.Value, tokenBounds, confidence);
-        }
+        return dx * dx + dy * dy;
     }
 
-    private static Rectangle EstimateTokenBounds(Rectangle lineBounds, int tokenStart, int tokenLength, int textLength)
+    internal static bool IsHan(char c) => c is >= '\u3400' and <= '\u4DBF' or >= '\u4E00' and <= '\u9FFF';
+
+    internal static (int Start, int End) HanSpan(string text, int index)
     {
-        if (textLength <= 0 || lineBounds.Width <= 1)
+        if (text.Length > 6 && HanWordBoundary.TryFind(text, index, out int start, out int end))
         {
-            return lineBounds;
+            return (start, end);
         }
-
-        int left = lineBounds.Left + (int)Math.Round(lineBounds.Width * (tokenStart / (double)textLength));
-        int right = lineBounds.Left + (int)Math.Round(lineBounds.Width * ((tokenStart + tokenLength) / (double)textLength));
-        left = Math.Clamp(left, lineBounds.Left, lineBounds.Right - 1);
-        right = Math.Clamp(right, left + 1, lineBounds.Right);
-
-        return new Rectangle(left, lineBounds.Top, right - left, lineBounds.Height);
+        return (0, text.Length);
     }
 
-    private static double DistanceToRectangle(Point point, Rectangle rectangle)
+    private static OcrTextLine? RefineWord(OcrTextLine word, Point point)
     {
-        int dx = Math.Max(Math.Max(rectangle.Left - point.X, 0), point.X - rectangle.Right);
-        int dy = Math.Max(Math.Max(rectangle.Top - point.Y, 0), point.Y - rectangle.Bottom);
-        return Math.Sqrt(dx * dx + dy * dy);
+        if (!TextSanitizer.IsUsefulForTranslation(word.Text))
+        {
+            return null;
+        }
+        if (word.Text.Length <= 6 || !IsHan(word.Text[0]))
+        {
+            return word;
+        }
+
+        // Keep compact labels intact, but ask Windows to segment longer Chinese
+        // sentences locally. Full-width Han glyph boxes are approximately uniform.
+        Rectangle bounds = word.ScreenBounds;
+        int index = Math.Clamp((int)((long)(point.X - bounds.Left) * word.Text.Length / bounds.Width), 0, word.Text.Length - 1);
+        (int start, int end) = HanSpan(word.Text, index);
+        if (start == 0 && end == word.Text.Length)
+        {
+            return word;
+        }
+        return new OcrTextLine(word.Text[start..end], Rectangle.FromLTRB(
+            bounds.Left + start * bounds.Width / word.Text.Length, bounds.Top,
+            bounds.Left + end * bounds.Width / word.Text.Length, bounds.Bottom), word.Confidence);
+    }
+
+    // Only used where no individual word boxes were supplied. Approximate the
+    // varying advances of UI fonts, including narrow spaces and full-width Han.
+    private static int Width(ReadOnlySpan<char> text)
+    {
+        int width = 0;
+        foreach (char c in text)
+        {
+            width += c switch
+            {
+                >= '\u2E80' and <= '\uA4CF' or >= '\uAC00' and <= '\uD7AF' or >= '\uF900' and <= '\uFF60' => 18,
+                'i' or 'l' or 'I' or '!' or '|' or '.' or ',' or '\'' or '’' or ':' or ';' => 6,
+                ' ' or '\u00A0' => 8,
+                'W' or 'M' or 'w' or 'm' or '@' => 13,
+                >= 'A' and <= 'Z' => 12,
+                _ => 10
+            };
+        }
+        return width;
     }
 }

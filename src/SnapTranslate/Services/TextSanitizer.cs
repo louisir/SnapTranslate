@@ -55,9 +55,7 @@ public static partial class TextSanitizer
             return false;
         }
 
-        return text.Any(character =>
-            char.IsLetterOrDigit(character) ||
-            character is >= '\u4E00' and <= '\u9FFF');
+        return text.EnumerateRunes().Any(Rune.IsLetterOrDigit);
     }
 
     [GeneratedRegex(@"(?<=\p{L})-\s*\n\s*(?=\p{L})", RegexOptions.CultureInvariant)]

@@ -7,4 +7,17 @@ obj/
 # Python
 __pycache__/
 *.pyc
+.venv-paddle/
+
+# Local translator credentials, recovery copies and diagnostics
+settings.json
+settings.json.*
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.pfx
+*.p12
+selection-diagnostics.log
 

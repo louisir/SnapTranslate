@@ -1,48 +1,102 @@
 <Window x:Class="SnapTranslate.UI.BubbleWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="SnapTranslate"
-        Width="380"
-        SizeToContent="Height"
-        MaxHeight="320"
+        Title="拾译"
+        SizeToContent="WidthAndHeight"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
         ResizeMode="NoResize"
         ShowInTaskbar="False"
         ShowActivated="False"
+        Focusable="False"
+        UseLayoutRounding="True"
+        FontFamily="Segoe UI, Microsoft YaHei UI"
         Topmost="True">
-    <Border Padding="14"
-            CornerRadius="10"
-            BorderThickness="1"
-            BorderBrush="#3D89C8"
-            Background="#F7FFFFFF">
-        <Border.Effect>
-            <DropShadowEffect BlurRadius="18"
-                              Direction="270"
-                              ShadowDepth="4"
-                              Opacity="0.28"/>
-        </Border.Effect>
-        <ScrollViewer MaxHeight="280"
-                      VerticalScrollBarVisibility="Auto">
+    <Window.Resources>
+        <Style TargetType="Button">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="#316376"/>
+            <Setter Property="Background" Value="#EDF5F8"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="MinWidth" Value="64"/>
+            <Setter Property="VerticalAlignment" Value="Top"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="6">
+                            <Border x:Name="Tint" CornerRadius="6">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Tint" Property="Background" Value="#16004762"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Tint" Property="Background" Value="#30004762"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style TargetType="ScrollViewer">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid x:Name="LayoutRoot">
+        <Button x:Name="SelectionAction" Visibility="Collapsed"
+                ToolTip="翻译选中文字" AutomationProperties.Name="翻译选中文字"
+                MinWidth="0" Width="34" Height="34" Background="Transparent" Click="SelectionAction_Click">
+            <Image x:Name="SelectionLogo" Width="34" Height="34" RenderOptions.BitmapScalingMode="HighQuality"/>
+        </Button>
+
+        <Border x:Name="Card" MinWidth="240" MaxWidth="380" Padding="13,8,11,12"
+                Background="White" BorderBrush="#98B9C8" BorderThickness="1" CornerRadius="10">
             <StackPanel>
-                <TextBlock x:Name="SourceText"
-                           FontSize="13"
-                           Foreground="#1F2933"
-                           TextWrapping="Wrap"/>
-                <Separator Margin="0,8,0,8"/>
-                <TextBlock x:Name="TranslatedText"
-                           FontSize="15"
-                           FontWeight="SemiBold"
-                           Foreground="#0F5F68"
-                           TextWrapping="Wrap"/>
-                <TextBlock x:Name="StatusText"
-                           Margin="0,8,0,0"
-                           FontSize="11"
-                           Foreground="#77838F"
-                           TextWrapping="Wrap"
-                           Visibility="Collapsed"/>
+                <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right" Width="24" MinWidth="0" Background="Transparent"
+                            ToolTip="关闭" AutomationProperties.Name="关闭" Click="Dismiss_Click">
+                        <Path Data="M0,0 L9,9 M9,0 L0,9" Stroke="#466372" StrokeThickness="1.5"/>
+                    </Button>
+                    <Button x:Name="PinAction" DockPanel.Dock="Right" MinWidth="62"
+                            Margin="0,0,4,0" Content="固定" Background="#FFF1E7" Foreground="#A54105"
+                            ToolTip="保留此结果，暂停自动取词" Click="Pin_Click"/>
+                    <DockPanel x:Name="DragHandle" Background="Transparent" MouseLeftButtonDown="DragHandle_Down"
+                               MouseMove="DragHandle_Move" MouseLeftButtonUp="DragHandle_Up">
+                        <TextBlock Text="拾译" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="#BB490A"/>
+                        <TextBlock x:Name="OriginText" Margin="10,0,6,0" VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" Foreground="#53677A"/>
+                    </DockPanel>
+                </DockPanel>
+                <DockPanel>
+                    <Button x:Name="CopySource" Content="复制原文" Margin="10,0,0,0"
+                            DockPanel.Dock="Right" Click="Copy_Click"/>
+                    <ScrollViewer x:Name="SourceViewer" MaxHeight="110">
+                        <TextBlock x:Name="SourceText" TextWrapping="Wrap" FontSize="14"
+                                   LineHeight="22" Foreground="#25394B"/>
+                    </ScrollViewer>
+                </DockPanel>
+                <Border x:Name="TranslationRow" BorderThickness="0,1,0,0" BorderBrush="#E1EAF0"
+                        Margin="0,8,0,0" Padding="0,8,0,0">
+                    <DockPanel>
+                        <Button x:Name="CopyTranslation" Content="复制译文" Margin="10,0,0,0"
+                                DockPanel.Dock="Right" Click="Copy_Click"/>
+                        <ScrollViewer x:Name="TranslationViewer" MaxHeight="132">
+                            <TextBlock x:Name="TranslatedText" TextWrapping="Wrap" FontSize="16"
+                                       LineHeight="24" FontWeight="SemiBold" Foreground="#065E62"/>
+                        </ScrollViewer>
+                    </DockPanel>
+                </Border>
+                <ScrollViewer x:Name="StatusViewer" Margin="0,8,0,0" MaxHeight="60">
+                    <TextBlock x:Name="StatusText" TextWrapping="Wrap" LineHeight="18" Foreground="#586B7B"/>
+                </ScrollViewer>
             </StackPanel>
-        </ScrollViewer>
-    </Border>
+        </Border>
+    </Grid>
 </Window>

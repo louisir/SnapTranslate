@@ -6,6 +6,8 @@ namespace SnapTranslate.Services;
 internal static class SelectionCaptureDiagnostics
 {
     private const long MaxLogBytes = 512 * 1024;
+    private static readonly bool Enabled =
+        Environment.GetEnvironmentVariable("SNAPTRANSLATE_SELECTION_DIAGNOSTICS") == "1";
     private static readonly object SyncRoot = new();
     private static bool _initialized;
 
@@ -16,6 +18,11 @@ internal static class SelectionCaptureDiagnostics
 
     public static void Write(string message)
     {
+        if (!Enabled)
+        {
+            return;
+        }
+
         try
         {
             lock (SyncRoot)
@@ -50,15 +57,6 @@ internal static class SelectionCaptureDiagnostics
 
     public static string Text(string? value)
     {
-        if (string.IsNullOrEmpty(value))
-        {
-            return "<null>";
-        }
-
-        string compact = value
-            .Replace("\r", "\\r", StringComparison.Ordinal)
-            .Replace("\n", "\\n", StringComparison.Ordinal)
-            .Replace("\t", "\\t", StringComparison.Ordinal);
-        return compact.Length <= 120 ? compact : compact[..120] + "...";
+        return value is null ? "<null>" : $"<length={value.Length}>";
     }
 }

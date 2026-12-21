@@ -8,6 +8,8 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Data;
 using SnapTranslate.Configuration;
+using SnapTranslate.Services;
+using SnapTranslate.Runtime;
 using WpfComboBox = System.Windows.Controls.ComboBox;
 using WpfMessageBox = System.Windows.MessageBox;
 using WpfTextBox = System.Windows.Controls.TextBox;
@@ -53,12 +55,27 @@ public partial class SettingsWindow : Window
             .ToArray();
 
     private readonly AppSettings _settings;
+    private string _initialLanguage = "";
+    private readonly bool _initiallyLibre;
     private bool _isRefreshingLanguageFilter;
+    private readonly CancellationTokenSource _closing = new();
 
     public SettingsWindow(AppSettings settings)
     {
         InitializeComponent();
         _settings = settings;
+        Closed += (_, _) => { _closing.Cancel(); _closing.Dispose(); };
+        AppOptions effective = settings.ToOptions();
+        _initiallyLibre = effective.MicrosoftTranslatorKey is null && effective.LibreTranslateEndpoint is not null;
+        if (settings.LoadWarning is not null || effective.HasServiceOverride)
+        {
+            string provider = effective.MicrosoftTranslatorKey is null ? "LibreTranslate" : "微软翻译";
+            string? host = (effective.MicrosoftTranslatorKey is null
+                ? effective.LibreTranslateEndpoint : effective.MicrosoftTranslatorEndpoint)?.Host;
+            ProfileWarning.Text = settings.LoadWarning ?? (effective.InvalidServicePair ? AppOptions.PairError :
+                $"环境变量覆盖了服务地址或密钥。当前服务为{provider}（{host ?? "地址未配置"}），测试也使用此配置。");
+            ProfileWarning.Visibility = Visibility.Visible;
+        }
         InitializeLanguageCombo(SourceLanguageBox, SourceLanguageOptions);
         InitializeLanguageCombo(TargetLanguageBox, TargetLanguageOptions);
         LoadSettings();
@@ -72,6 +89,7 @@ public partial class SettingsWindow : Window
 
         SetLanguageCombo(SourceLanguageBox, _settings.SourceLanguage, SourceLanguageOptions);
         SetLanguageCombo(TargetLanguageBox, GetConfiguredTargetLanguage(_settings), TargetLanguageOptions);
+        _initialLanguage = GetLanguageCode(TargetLanguageBox, "zh-Hans");
 
         MicrosoftEndpointBox.Text = _settings.MicrosoftTranslatorEndpoint;
         MicrosoftKeyBox.Password = _settings.MicrosoftTranslatorKey;
@@ -91,30 +109,30 @@ public partial class SettingsWindow : Window
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
-        if (!TryParsePositiveInt(HoverDelayBox.Text, "悬停延迟", out int hoverDelay) ||
-            !TryParsePositiveInt(CaptureWidthBox.Text, "截图宽度", out int captureWidth) ||
-            !TryParsePositiveInt(CaptureHeightBox.Text, "截图高度", out int captureHeight))
+        if (!RegionShortcut.TryParse(RegionHotkeyBox.Text, out RegionShortcut? shortcut))
+        {
+            WpfMessageBox.Show(this, "请输入 Ctrl+Alt+S、Ctrl+Shift+T 等组合键，或留空关闭快捷键。",
+                "截图快捷键无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        if (!TryParsePositiveInt(HoverDelayBox.Text, "悬停延迟", AppOptions.MaxHoverDelayMs, out int hoverDelay) ||
+            !TryParsePositiveInt(CaptureWidthBox.Text, "截图宽度", AppOptions.MaxCaptureDimension, out int captureWidth) ||
+            !TryParsePositiveInt(CaptureHeightBox.Text, "截图高度", AppOptions.MaxCaptureDimension, out int captureHeight) ||
+            !ReadTranslationSettings(_settings))
         {
             return;
         }
 
+        _settings.HoverEnabled = HoverEnabledBox.IsChecked == true;
+        _settings.SelectionTrigger = AppOptions.ParseSelectionMode(SelectionModeBox.SelectedValue?.ToString()).ToString();
+        _settings.TranslateOnCopy = TranslateOnCopyBox.IsChecked == true;
+        _settings.RegionHotkey = shortcut?.ToString() ?? string.Empty;
         _settings.HoverDelayMs = hoverDelay;
         _settings.CaptureWidth = captureWidth;
         _settings.CaptureHeight = captureHeight;
 
-        string sourceLanguage = GetLanguageCode(SourceLanguageBox, "auto");
-        string targetLanguage = GetLanguageCode(TargetLanguageBox, "zh-Hans");
-        _settings.SourceLanguage = sourceLanguage;
-        _settings.TargetLanguage = NormalizeLibreTranslateTargetLanguage(targetLanguage);
-        _settings.MicrosoftTranslatorTo = NormalizeMicrosoftTargetLanguage(targetLanguage);
         _settings.HoverModifierKey = NormalizeHoverModifierKey(HoverModifierBox.SelectedValue?.ToString());
-
-        _settings.MicrosoftTranslatorEndpoint = NormalizeText(MicrosoftEndpointBox.Text, "https://api.cognitive.microsofttranslator.com");
-        _settings.MicrosoftTranslatorKey = MicrosoftKeyBox.Password.Trim();
-        _settings.MicrosoftTranslatorRegion = MicrosoftRegionBox.Text.Trim();
-
-        _settings.LibreTranslateUrl = LibreUrlBox.Text.Trim();
-        _settings.LibreTranslateApiKey = LibreKeyBox.Password.Trim();
 
         _settings.PythonPath = NormalizeText(PythonPathBox.Text, "python");
         _settings.PaddleOcrRunnerPath = PaddleRunnerBox.Text.Trim();
@@ -129,11 +147,77 @@ public partial class SettingsWindow : Window
             _settings.Save();
             SettingsSaved?.Invoke(this, _settings);
             DialogResult = true;
-            Close();
         }
         catch (Exception ex)
         {
             WpfMessageBox.Show(this, ex.Message, "保存设置失败", MessageBoxButton.OK, MessageBoxImage.Error);
+        }
+    }
+
+    private bool ReadTranslationSettings(AppSettings target)
+    {
+        target.SourceLanguage = GetLanguageCode(SourceLanguageBox, "auto");
+        string language = GetLanguageCode(TargetLanguageBox, "zh-Hans");
+        bool usingLibre = string.IsNullOrWhiteSpace(MicrosoftKeyBox.Password) && !string.IsNullOrWhiteSpace(LibreUrlBox.Text);
+        if (!language.Equals(_initialLanguage, StringComparison.OrdinalIgnoreCase) || usingLibre != _initiallyLibre)
+        {
+            target.TargetLanguage = NormalizeLibreTranslateTargetLanguage(language);
+            target.MicrosoftTranslatorTo = NormalizeMicrosoftTargetLanguage(language);
+        }
+        target.MicrosoftTranslatorEndpoint = NormalizeText(MicrosoftEndpointBox.Text, AppSettings.DefaultMicrosoftEndpoint);
+        target.MicrosoftTranslatorKey = MicrosoftKeyBox.Password.Trim();
+        target.MicrosoftTranslatorRegion = MicrosoftRegionBox.Text.Trim();
+        target.LibreTranslateUrl = LibreUrlBox.Text.Trim();
+        target.LibreTranslateApiKey = LibreKeyBox.Password.Trim();
+        string? invalid = ValidateTranslation(target);
+        if (invalid is null) return true;
+        WpfMessageBox.Show(this, invalid, "翻译设置无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+        return false;
+    }
+
+    internal static string? ValidateTranslation(AppSettings settings)
+    {
+        static bool ValidCode(string code) => code.Length is >= 2 and <= 35 &&
+            code.Split('-').All(part => part.Length > 0 && part.All(char.IsAsciiLetterOrDigit));
+        string target = string.IsNullOrWhiteSpace(settings.MicrosoftTranslatorKey) && !string.IsNullOrWhiteSpace(settings.LibreTranslateUrl)
+            ? settings.TargetLanguage : NormalizeMicrosoftTargetLanguage(settings.MicrosoftTranslatorTo);
+        if (!ValidCode(settings.SourceLanguage) || !ValidCode(target) ||
+            target.Equals("auto", StringComparison.OrdinalIgnoreCase))
+            return "请选择语言或填写有效的语言代码，目标语言不能为自动检测。";
+        if (AppOptions.ParseServiceUri(settings.MicrosoftTranslatorEndpoint, true) is null)
+            return "请输入有效的微软 HTTPS 服务地址，不要包含参数、密码或密钥。";
+        if (settings.LibreTranslateUrl.Length > 0 && AppOptions.ParseServiceUri(settings.LibreTranslateUrl, false) is null)
+            return "请输入有效的 LibreTranslate HTTP 或 HTTPS 地址，不要包含参数、密码或密钥。";
+        if (settings.LibreTranslateApiKey.Length > 0 && settings.LibreTranslateUrl.Length == 0)
+            return "填写 LibreTranslate 密钥时还需填写服务地址。";
+        return null;
+    }
+
+    private async void TestTranslation_Click(object sender, RoutedEventArgs e)
+    {
+        AppSettings draft = _settings.Copy();
+        if (!ReadTranslationSettings(draft)) return;
+        CancellationToken token = _closing.Token;
+        TestButton.IsEnabled = false;
+        TestResult.Text = "正在测试…";
+        try
+        {
+            AppOptions options = draft.ToOptions();
+            var service = new CachedTranslationService(AppController.CreateTranslationService(options));
+            TranslationResult result = await service.TranslateAsync("Hello", token);
+            if (!token.IsCancellationRequested)
+            {
+                string name = options.MicrosoftTranslatorKey is null ? "LibreTranslate" : "微软翻译";
+                TestResult.Text = result.StatusMessage ?? $"{name} 连接成功。示例译文为 {result.TranslatedText}";
+            }
+        }
+        catch (Exception)
+        {
+            if (!token.IsCancellationRequested) TestResult.Text = "测试失败，请检查服务地址和密钥。";
+        }
+        finally
+        {
+            if (!token.IsCancellationRequested) TestButton.IsEnabled = true;
         }
     }
 
@@ -145,33 +229,39 @@ public partial class SettingsWindow : Window
     private void Cancel_Click(object sender, RoutedEventArgs e)
     {
         DialogResult = false;
-        Close();
     }
 
     private void OpenConfigDirectory_Click(object sender, RoutedEventArgs e)
     {
-        Directory.CreateDirectory(AppSettings.SettingsDirectory);
-        Process.Start(new ProcessStartInfo
+        try
         {
-            FileName = AppSettings.SettingsDirectory,
-            UseShellExecute = true
-        });
+            Directory.CreateDirectory(AppSettings.SettingsDirectory);
+            Process.Start(new ProcessStartInfo { FileName = AppSettings.SettingsDirectory, UseShellExecute = true });
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or Win32Exception)
+        {
+            WpfMessageBox.Show(this, "无法打开配置目录，请检查文件夹权限。", "拾译");
+        }
     }
 
-    private bool TryParsePositiveInt(string value, string fieldName, out int parsed)
+    private bool TryParsePositiveInt(string value, string fieldName, int maximum, out int parsed)
     {
         if (int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out parsed) &&
-            parsed > 0)
+            parsed > 0 && parsed <= maximum)
         {
             return true;
         }
 
-        WpfMessageBox.Show(this, $"{fieldName} 必须是大于 0 的整数。", "设置无效", MessageBoxButton.OK, MessageBoxImage.Warning);
+        WpfMessageBox.Show(this, $"{fieldName} 必须是 1 到 {maximum} 之间的整数。", "设置无效", MessageBoxButton.OK, MessageBoxImage.Warning);
         return false;
     }
 
     private void LoadCaptureSettings(AppSettings settings)
     {
+        HoverEnabledBox.IsChecked = settings.HoverEnabled;
+        SelectionModeBox.SelectedValue = AppOptions.ParseSelectionMode(settings.SelectionTrigger).ToString();
+        TranslateOnCopyBox.IsChecked = settings.TranslateOnCopy;
+        RegionHotkeyBox.Text = settings.RegionHotkey;
         HoverDelayBox.Text = settings.HoverDelayMs.ToString(CultureInfo.InvariantCulture);
         HoverModifierBox.SelectedValue = NormalizeHoverModifierKey(settings.HoverModifierKey);
         CaptureWidthBox.Text = settings.CaptureWidth.ToString(CultureInfo.InvariantCulture);
@@ -267,8 +357,13 @@ public partial class SettingsWindow : Window
             option.ToString().Equals(trimmed, StringComparison.OrdinalIgnoreCase));
     }
 
-    private static string GetConfiguredTargetLanguage(AppSettings settings)
+    internal static string GetConfiguredTargetLanguage(AppSettings settings)
     {
+        if (string.IsNullOrWhiteSpace(settings.MicrosoftTranslatorKey) &&
+            !string.IsNullOrWhiteSpace(settings.LibreTranslateUrl))
+        {
+            return NormalizeMicrosoftTargetLanguage(settings.TargetLanguage);
+        }
         if (!string.IsNullOrWhiteSpace(settings.MicrosoftTranslatorTo))
         {
             return settings.MicrosoftTranslatorTo;

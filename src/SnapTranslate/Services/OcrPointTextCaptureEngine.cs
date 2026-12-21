@@ -6,7 +6,7 @@ using System.Threading.Tasks;
 
 namespace SnapTranslate.Services;
 
-public sealed class OcrPointTextCaptureEngine : IPointTextCaptureEngine
+public sealed class OcrPointTextCaptureEngine : IPointTextCaptureEngine, IDisposable
 {
     private readonly ScreenCaptureService _captureService;
     private readonly IOcrEngine _ocrEngine;
@@ -17,10 +17,20 @@ public sealed class OcrPointTextCaptureEngine : IPointTextCaptureEngine
         _ocrEngine = ocrEngine;
     }
 
+    public void Dispose() => (_ocrEngine as IDisposable)?.Dispose();
+
     public async Task<PointTextCaptureResult> CaptureAsync(Point screenPoint, CancellationToken cancellationToken)
     {
-        using CaptureRegion capture = _captureService.CaptureAround(screenPoint);
-        OcrResult ocrResult = await _ocrEngine.RecognizeAsync(capture, cancellationToken);
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return new PointTextCaptureResult(null);
+        }
+        using CaptureRegion capture = await Task.Run(() => _captureService.CaptureAround(screenPoint),
+            cancellationToken).ConfigureAwait(false);
+        cancellationToken.ThrowIfCancellationRequested();
+        SelectionCaptureDiagnostics.Write(
+            $"point.ocr.capture point={screenPoint.X},{screenPoint.Y} origin={capture.Origin.X},{capture.Origin.Y} size={capture.Bitmap.Width}x{capture.Bitmap.Height}");
+        OcrResult ocrResult = await _ocrEngine.RecognizeAsync(capture, cancellationToken).ConfigureAwait(false);
         if (cancellationToken.IsCancellationRequested)
         {
             return new PointTextCaptureResult(null);
@@ -29,15 +39,21 @@ public sealed class OcrPointTextCaptureEngine : IPointTextCaptureEngine
         OcrTextLine? line = ocrResult.FindNearestText(screenPoint);
         if (line is null || string.IsNullOrWhiteSpace(line.Text))
         {
+            SelectionCaptureDiagnostics.Write(
+                $"point.ocr.none lines={ocrResult.Lines.Count} status={SelectionCaptureDiagnostics.Text(ocrResult.StatusMessage)}");
             return new PointTextCaptureResult(null, ocrResult.StatusMessage);
         }
 
         string normalizedText = TextSanitizer.NormalizeForTranslation(line.Text);
         if (!TextSanitizer.IsUsefulForTranslation(normalizedText))
         {
+            SelectionCaptureDiagnostics.Write(
+                $"point.ocr.unusable text={SelectionCaptureDiagnostics.Text(normalizedText)} bounds={FormatRectangle(line.ScreenBounds)} confidence={line.Confidence:F1}");
             return new PointTextCaptureResult(null, ocrResult.StatusMessage);
         }
 
+        SelectionCaptureDiagnostics.Write(
+            $"point.ocr.hit text={SelectionCaptureDiagnostics.Text(normalizedText)} bounds={FormatRectangle(line.ScreenBounds)} confidence={line.Confidence:F1}");
         return new PointTextCaptureResult(
             normalizedText,
             CombineStatus("来自 OCR", ocrResult.StatusMessage));
@@ -52,5 +68,10 @@ public sealed class OcrPointTextCaptureEngine : IPointTextCaptureEngine
             .ToArray();
 
         return parts.Length == 0 ? null : string.Join(Environment.NewLine, parts);
+    }
+
+    private static string FormatRectangle(Rectangle rectangle)
+    {
+        return $"{rectangle.Left},{rectangle.Top},{rectangle.Width},{rectangle.Height}";
     }
 }

@@ -1,0 +1,28 @@
+<Window x:Class="SnapTranslate.UI.RegionPickerWindow"
+        x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="拾译 · 截图翻译"
+        WindowStyle="None"
+        ResizeMode="NoResize"
+        AllowsTransparency="True"
+        Background="#01000000"
+        ShowInTaskbar="False"
+        Topmost="True"
+        Cursor="Cross">
+    <Canvas SizeChanged="Canvas_SizeChanged" Background="Transparent">
+        <Path Fill="#700D1828">
+            <Path.Data>
+                <GeometryGroup FillRule="EvenOdd">
+                    <RectangleGeometry x:Name="DesktopShape"/>
+                    <RectangleGeometry x:Name="SelectionHole"/>
+                </GeometryGroup>
+            </Path.Data>
+        </Path>
+        <Border x:Name="Frame" Visibility="Collapsed" BorderThickness="2"
+                BorderBrush="#49CCFF" SnapsToDevicePixels="True"/>
+        <Border x:Name="Guide" Background="#F21C2B3D" CornerRadius="6" Padding="12,7">
+            <TextBlock x:Name="GuideText" Foreground="White" FontSize="13"/>
+        </Border>
+    </Canvas>
+</Window>

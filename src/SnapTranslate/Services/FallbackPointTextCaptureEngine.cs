@@ -6,13 +6,21 @@ using System.Threading.Tasks;
 
 namespace SnapTranslate.Services;
 
-public sealed class FallbackPointTextCaptureEngine : IPointTextCaptureEngine
+public sealed class FallbackPointTextCaptureEngine : IPointTextCaptureEngine, IDisposable
 {
     private readonly IPointTextCaptureEngine[] _engines;
 
     public FallbackPointTextCaptureEngine(params IPointTextCaptureEngine[] engines)
     {
         _engines = engines;
+    }
+
+    public void Dispose()
+    {
+        foreach (IDisposable engine in _engines.OfType<IDisposable>())
+        {
+            engine.Dispose();
+        }
     }
 
     public async Task<PointTextCaptureResult> CaptureAsync(Point screenPoint, CancellationToken cancellationToken)
@@ -27,7 +35,7 @@ public sealed class FallbackPointTextCaptureEngine : IPointTextCaptureEngine
             }
 
             PointTextCaptureResult result = await engine.CaptureAsync(screenPoint, cancellationToken);
-            if (result.HasText)
+            if (result.HasText || result.SuppressFallback)
             {
                 return result;
             }

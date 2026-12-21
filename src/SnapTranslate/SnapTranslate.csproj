@@ -2,15 +2,26 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
+    <Version>1.0.0-rc.1</Version>
+    <Product>拾译 · SnapTranslate</Product>
+    <Description>拾译屏幕翻译</Description>
+    <Authors>louis</Authors>
+    <ApplicationIcon>Assets\SnapTranslate.ico</ApplicationIcon>
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
     <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationHighDpiMode>PerMonitorV2</ApplicationHighDpiMode>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- WPF owns Main and does not call the WinForms ApplicationConfiguration bootstrap.
+         The manifest sets DPI awareness before WPF creates any native windows. -->
+    <NoWarn>$(NoWarn);WFO0003</NoWarn>
   </PropertyGroup>
 
   <ItemGroup>
-    <None Include="ocr\**\*" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Assets\SnapTranslate.ico" LogicalName="SnapTranslate.ico" />
+    <None Update="ocr\paddle\runner.py;ocr\paddle\requirements.txt;ocr\paddle\README.md;ocr\README.md" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <ItemGroup>

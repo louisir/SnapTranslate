@@ -13,6 +13,9 @@ internal sealed class GlobalMouseHook : IDisposable
     private const int WmLButtonDown = 0x0201;
     private const int WmLButtonUp = 0x0202;
     private const int WmLButtonDoubleClick = 0x0203;
+    private const int WmMouseWheel = 0x020A;
+    private const int WmMouseHWheel = 0x020E;
+    private const int WmRButtonDown = 0x0204;
 
     private HookProc? _hookProc;
     private IntPtr _hookId;
@@ -58,6 +61,8 @@ internal sealed class GlobalMouseHook : IDisposable
                 WmLButtonDown => GlobalMouseAction.LeftButtonDown,
                 WmLButtonUp => GlobalMouseAction.LeftButtonUp,
                 WmLButtonDoubleClick => GlobalMouseAction.LeftButtonDoubleClick,
+                WmMouseWheel or WmMouseHWheel => GlobalMouseAction.Scroll,
+                WmRButtonDown => GlobalMouseAction.RightButtonDown,
                 _ => null
             };
 
@@ -107,7 +112,9 @@ internal enum GlobalMouseAction
 {
     LeftButtonDown,
     LeftButtonUp,
-    LeftButtonDoubleClick
+    LeftButtonDoubleClick,
+    Scroll,
+    RightButtonDown
 }
 
 internal sealed record GlobalMouseEventArgs(GlobalMouseAction Action, Point Position);

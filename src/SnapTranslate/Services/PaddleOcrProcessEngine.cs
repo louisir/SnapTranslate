@@ -1,14 +1,7 @@
-using System;
-using System.Collections.Generic;
 using System.Diagnostics;
-using System.Drawing;
-using System.Drawing.Imaging;
 using System.IO;
-using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using System.Threading;
-using System.Threading.Tasks;
 using SnapTranslate.Configuration;
 
 namespace SnapTranslate.Services;
@@ -16,170 +9,100 @@ namespace SnapTranslate.Services;
 public sealed class PaddleOcrProcessEngine : IOcrEngine
 {
     private readonly AppOptions _options;
+    private readonly Lazy<string?> _runner;
+    private readonly bool _configured;
 
     public PaddleOcrProcessEngine(AppOptions options)
     {
         _options = options;
+        _configured = options.PaddleOcrRunnerPath is not null || HasCustomPython(options.PythonPath);
+        _runner = new(() => ResolveRunner(AppContext.BaseDirectory, options.PaddleOcrRunnerPath, options.PythonPath));
     }
 
-    public async Task<OcrResult> RecognizeAsync(CaptureRegion capture, CancellationToken cancellationToken)
+    public Task<OcrResult> RecognizeAsync(CaptureRegion capture, CancellationToken cancellationToken) =>
+        ExternalOcrEngine.RunAsync(capture, "PaddleOCR", _options.OcrProcessTimeout, cancellationToken,
+            useStdin: false, _configured, CreateStartInfo, output => Parse(output, capture));
+
+    private static bool HasCustomPython(string? python) =>
+        !string.IsNullOrWhiteSpace(python) && !string.Equals(python.Trim(), "python", StringComparison.OrdinalIgnoreCase);
+
+    internal static string? ResolveRunner(string baseDirectory, string? runnerPath, string? python)
     {
-        PaddleRunner? runner = ResolveRunner();
-        if (runner is null)
+        if (!string.IsNullOrWhiteSpace(runnerPath))
         {
-            return new OcrResult(Array.Empty<OcrTextLine>(), "未找到 PaddleOCR runner。");
+            return File.Exists(runnerPath) ? runnerPath : null;
         }
 
-        string imagePath = Path.Combine(Path.GetTempPath(), $"snaptranslate-paddle-{Guid.NewGuid():N}.png");
-        try
+        // The development script ships with every installation. Its presence
+        // does not imply that Python, Paddle or the user's models are installed.
+        string directory = Path.Combine(baseDirectory, "ocr", "paddle");
+        if (HasCustomPython(python))
         {
-            capture.Bitmap.Save(imagePath, ImageFormat.Png);
-
-            ProcessStartInfo startInfo = runner.CreateStartInfo(imagePath, _options.PaddleOcrLanguage);
-            using Process process = Process.Start(startInfo)
-                ?? throw new InvalidOperationException("无法启动 PaddleOCR runner。");
-
-            using CancellationTokenSource timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-            timeoutCts.CancelAfter(_options.OcrProcessTimeout);
-
-            string stdout = await process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
-            string stderr = await process.StandardError.ReadToEndAsync(timeoutCts.Token);
-            await process.WaitForExitAsync(timeoutCts.Token);
-
-            if (process.ExitCode != 0)
+            string script = Path.Combine(directory, "runner.py");
+            if (File.Exists(script))
             {
-                return new OcrResult(Array.Empty<OcrTextLine>(), CleanStatus(stderr, "PaddleOCR runner 执行失败。"));
+                return script;
             }
-
-            PaddleOcrResponse? response = JsonSerializer.Deserialize<PaddleOcrResponse>(stdout);
-            if (response?.Lines is null || response.Lines.Count == 0)
-            {
-                return new OcrResult(Array.Empty<OcrTextLine>(), response?.Status ?? CleanStatus(stderr, "PaddleOCR 未识别到文字。"));
-            }
-
-            List<OcrTextLine> lines = new();
-            foreach (PaddleOcrLine line in response.Lines)
-            {
-                if (string.IsNullOrWhiteSpace(line.Text) || line.Box.Length < 4)
-                {
-                    continue;
-                }
-
-                Rectangle bounds = new(
-                    capture.Origin.X + line.Box[0],
-                    capture.Origin.Y + line.Box[1],
-                    Math.Max(1, line.Box[2]),
-                    Math.Max(1, line.Box[3]));
-                lines.Add(new OcrTextLine(line.Text.Trim(), bounds, line.Score * 100.0));
-            }
-
-            return new OcrResult(lines, response.Status);
         }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return new OcrResult(Array.Empty<OcrTextLine>(), "PaddleOCR runner 超时。");
-        }
-        catch (Exception ex) when (ex is not OperationCanceledException)
-        {
-            return new OcrResult(Array.Empty<OcrTextLine>(), $"PaddleOCR runner 失败：{ex.Message}");
-        }
-        finally
-        {
-            TryDelete(imagePath);
-        }
+
+        return new[] { Path.Combine(directory, "paddleocr-runner.exe"), Path.Combine(baseDirectory, "paddleocr-runner.exe") }
+            .FirstOrDefault(File.Exists);
     }
 
-    private PaddleRunner? ResolveRunner()
+    private ProcessStartInfo? CreateStartInfo(string imagePath)
     {
-        if (!string.IsNullOrWhiteSpace(_options.PaddleOcrRunnerPath) &&
-            File.Exists(_options.PaddleOcrRunnerPath))
+        if (_runner.Value is not { } runner)
         {
-            return PaddleRunner.FromPath(_options.PaddleOcrRunnerPath, _options.PythonPath);
+            return null;
         }
 
-        foreach (string candidate in new[]
-                 {
-                     Path.Combine(AppContext.BaseDirectory, "ocr", "paddle", "paddleocr-runner.exe"),
-                     Path.Combine(AppContext.BaseDirectory, "ocr", "paddle", "runner.py"),
-                     Path.Combine(AppContext.BaseDirectory, "paddleocr-runner.exe")
-                 })
+        bool script = Path.GetExtension(runner).Equals(".py", StringComparison.OrdinalIgnoreCase);
+        var info = new ProcessStartInfo(script ? _options.PythonPath : runner);
+        if (script)
         {
-            if (File.Exists(candidate))
-            {
-                return PaddleRunner.FromPath(candidate, _options.PythonPath);
-            }
+            info.ArgumentList.Add(runner);
+            info.Environment["PYTHONIOENCODING"] = "utf-8";
         }
-
-        return null;
+        info.ArgumentList.Add("--image");
+        info.ArgumentList.Add(imagePath);
+        info.ArgumentList.Add("--lang");
+        info.ArgumentList.Add(_options.PaddleOcrLanguage);
+        return info;
     }
 
-    private static string CleanStatus(string stderr, string fallback)
+    private static OcrResult Parse(string output, CaptureRegion capture)
     {
-        string trimmed = stderr.Trim();
-        return string.IsNullOrWhiteSpace(trimmed) ? fallback : trimmed;
-    }
+        PaddleOcrResponse? response = JsonSerializer.Deserialize<PaddleOcrResponse>(output);
+        if (response?.Lines is null)
+        {
+            throw new JsonException();
+        }
 
-    private static void TryDelete(string path)
-    {
-        try
+        List<OcrTextLine> lines = [];
+        foreach (PaddleOcrLine? line in response.Lines)
         {
-            if (File.Exists(path))
+            if (line?.Box is not [int x, int y, int width, int height, ..] ||
+                string.IsNullOrWhiteSpace(line.Text) || line.Score is < 0.2 or > 1 ||
+                !double.IsFinite(line.Score) || x < 0 || y < 0 || width < 1 || height < 1 ||
+                x > capture.Bitmap.Width - width || y > capture.Bitmap.Height - height)
             {
-                File.Delete(path);
+                continue;
             }
+
+            Rectangle bounds = new(capture.Origin.X + x, capture.Origin.Y + y, width, height);
+            lines.Add(new OcrTextLine(line.Text.Trim(), bounds, line.Score * 100.0));
         }
-        catch
-        {
-        }
+        // Do not pass exception text from the Python runner through to the UI.
+        return new OcrResult(lines, lines.Count == 0 && !string.IsNullOrWhiteSpace(response.Status)
+            ? "PaddleOCR 未识别到文字，请检查 OCR 设置。" : null);
     }
 
     private sealed record PaddleOcrResponse(
-        [property: JsonPropertyName("lines")] List<PaddleOcrLine> Lines,
+        [property: JsonPropertyName("lines")] List<PaddleOcrLine?>? Lines,
         [property: JsonPropertyName("status")] string? Status);
 
     private sealed record PaddleOcrLine(
-        [property: JsonPropertyName("text")] string Text,
-        [property: JsonPropertyName("box")] int[] Box,
+        [property: JsonPropertyName("text")] string? Text,
+        [property: JsonPropertyName("box")] int[]? Box,
         [property: JsonPropertyName("score")] double Score);
-
-    private sealed class PaddleRunner
-    {
-        private readonly string _fileName;
-        private readonly string _argumentPrefix;
-
-        private PaddleRunner(string fileName, string argumentPrefix)
-        {
-            _fileName = fileName;
-            _argumentPrefix = argumentPrefix;
-        }
-
-        public static PaddleRunner FromPath(string path, string pythonPath)
-        {
-            if (Path.GetExtension(path).Equals(".py", StringComparison.OrdinalIgnoreCase))
-            {
-                return new PaddleRunner(pythonPath, $"\"{path}\"");
-            }
-
-            return new PaddleRunner(path, string.Empty);
-        }
-
-        public ProcessStartInfo CreateStartInfo(string imagePath, string language)
-        {
-            string arguments = string.IsNullOrWhiteSpace(_argumentPrefix)
-                ? $"--image \"{imagePath}\" --lang {language}"
-                : $"{_argumentPrefix} --image \"{imagePath}\" --lang {language}";
-
-            return new ProcessStartInfo
-            {
-                FileName = _fileName,
-                Arguments = arguments,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                StandardOutputEncoding = Encoding.UTF8,
-                StandardErrorEncoding = Encoding.UTF8
-            };
-        }
-    }
 }
