@@ -2,7 +2,7 @@
 
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
-    <Version>1.0.0-rc.1</Version>
+    <Version>1.0.0</Version>
     <Product>拾译 · SnapTranslate</Product>
     <Description>拾译屏幕翻译</Description>
     <Authors>louis</Authors>

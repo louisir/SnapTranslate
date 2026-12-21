@@ -1,10 +1,12 @@
 # 拾译 · SnapTranslate
 
+**[下载 Windows x64 最新正式版](https://github.com/louisir/SnapTranslate/releases/latest)** · [使用方法](#四种屏幕翻译方式) · [反馈问题](https://github.com/louisir/SnapTranslate/issues) · [支持作者](https://github.com/louisir/SnapTranslate/blob/master/DONATE.md)
+
 拾译是常驻 Windows 系统托盘的屏幕翻译工具。看英文界面时，把鼠标停在单词上即可取词。阅读文档可以直接划选一段文字，遇到复制不了的图片或扫描件，可以按 `Ctrl+Alt+S` 框选识别。
 
 ## 第一次使用
 
-1. 在 **Windows 10 / 11 x64** 上，将 `SnapTranslate-…-win-x64.zip` 完整解压到固定目录。保留 EXE 旁的 DLL、`x64` 和 `tessdata` 文件夹。自包含包已带 .NET 桌面运行时和中英文 OCR 模型，默认无需安装 Python。
+1. 在[正式版下载页](https://github.com/louisir/SnapTranslate/releases/latest)的 **Assets** 中选择 `SnapTranslate-…-win-x64.zip`。`Source code` 是源码包。在 **Windows 10 / 11 x64** 上完整解压到固定目录，保留 EXE 旁的 DLL、`x64` 和 `tessdata` 文件夹。自包含包已带 .NET 桌面运行时和中英文 OCR 模型，默认无需安装 Python。
 2. 双击 `SnapTranslate.exe`。软件常驻任务栏右下角，找到橙色 **文 A** 图标。看不到时，先展开隐藏的托盘图标。双击图标打开设置，右键可以切换模式、截图、手动翻译剪贴板或退出。
 3. 在 **设置 → 翻译** 中，将源语言设为“自动检测”，选择目标语言，例如“中文（简体）”。按下表配置自己使用的服务。
 4. 点击 **测试翻译**。这会向当前服务发送固定示例 `Hello`，不会取屏幕上的文字，也不会保存设置。确认连接成功后点击 **保存**，修改立即生效。
